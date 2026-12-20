@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Saskatchewan Telecom Network GIS | Live Operational Map</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+      .gis-hover-card {
+        background: #0f172a !important;
+        border: 1px solid #334155 !important;
+        border-radius: 0.85rem !important;
+        box-shadow: 0 16px 36px -4px rgb(0 0 0 / 0.5), 0 8px 16px -6px rgb(0 0 0 / 0.4) !important;
+        padding: 0 !important;
+        font-family: inherit !important;
+        color: #f8fafc !important;
+      }
+      .gis-hover-card::before {
+        border-top-color: #334155 !important;
+      }
+      .leaflet-tooltip-top:before {
+        border-top-color: #0f172a !important;
+      }
+      /* Detailed Dark OpenStreetMap filter */
+      .dark-map-tiles .leaflet-tile {
+        filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(115%) saturate(0.65);
+      }
+      .city-map-pill {
+        background: rgba(15, 23, 42, 0.92);
+        color: #f1f5f9;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 9999px;
+        padding: 1.5px 8px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+        white-space: nowrap;
+        pointer-events: none;
+        display: inline-block;
+        text-align: center;
+      }
+      @keyframes pulse-ring {
+        0% { transform: scale(0.95); opacity: 0.8; }
+        50% { transform: scale(1.6); opacity: 0.2; }
+        100% { transform: scale(0.95); opacity: 0.8; }
+      }
+      .pulse-marker-outage {
+        animation: pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      .pulse-marker-degraded {
+        animation: pulse-ring 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-slate-50 text-slate-900 antialiased font-sans">
+    <header class="bg-slate-950 text-white sticky top-0 z-50 border-b border-slate-800/80 shadow-md">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
+        <div class="flex items-center gap-3">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-400 text-slate-950 shadow-sm" aria-hidden="true">
+            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+            </svg>
+          </span>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="block text-sm font-black tracking-wider">SASKTEL REGIONAL TOPOLOGY</span>
+              <span class="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-300">GIS LIVE MAP</span>
+            </div>
+            <span class="block text-xs text-slate-400">Saskatchewan Network Operations Center</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <button id="demo-toggle-button" class="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 hover:text-white" type="button" title="Simulate a live outage to test the map">
+            <span class="h-2 w-2 rounded-full bg-amber-400 animate-ping"></span>
+            Test Outage Demo
+          </button>
+          <button id="admin-open-button" class="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-300 shadow" type="button">
+            Log Notice
+          </button>
+          <button id="refresh-button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800" type="button">
+            <svg id="refresh-icon" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4 17v-5h5m-4.1-3a8 8 0 0 1 13.2-2L20 12M4 12l1.9 5a8 8 0 0 0 13.2-2" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8 space-y-6">
+      <!-- Overview Banner -->
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Saskatchewan Regional Service Map</h1>
+          <p class="mt-1 text-sm text-slate-600">Real-time geographic status across major fiber gateways and regional wireless towers.</p>
+        </div>
+        <div class="flex items-center gap-4 text-xs font-medium">
+          <div class="text-right">
+            <span class="block text-slate-400">Network State</span>
+            <span id="network-health-badge" class="font-bold text-emerald-600">Healthy</span>
+          </div>
+          <div class="h-8 w-px bg-slate-200"></div>
+          <div class="text-right">
+            <span class="block text-slate-400">Last Telemetry Check</span>
+            <span id="last-updated" class="font-semibold text-slate-700">Connecting…</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leaflet Interactive Map Card -->
+      <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-md">
+        <div class="border-b border-slate-800 bg-slate-900/90 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-white">
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Regional Topology Map · Hover over any node</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-300">
+            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span> Operational</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span> Maintenance</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span> Degraded</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-red-400"></span> Outage</span>
+          </div>
+        </div>
+        <div id="gis-map" class="h-[480px] w-full bg-slate-950 z-0"></div>
+      </section>
+
+      <!-- Regional Nodes Grid -->
+      <section>
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-lg font-bold text-slate-900">Regional Node Telemetry</h2>
+          <span class="text-xs text-slate-500">Click a card to focus on the map</span>
+        </div>
+        <div id="service-cards-grid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <p class="text-sm text-slate-500">Loading node telemetry…</p>
+        </div>
+      </section>
+
+      <!-- Incident History -->
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm p-5 sm:p-6">
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Audit Log</span>
+            <h2 class="text-lg font-bold text-slate-900">Incident & Maintenance History</h2>
+          </div>
+          <span class="text-xs text-slate-500">Latest regional events</span>
+        </div>
+        <div id="incident-feed" class="divide-y divide-slate-100">
+          <p class="py-4 text-sm text-slate-500">Loading events…</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Admin Dialog -->
+    <dialog id="admin-dialog" class="w-[calc(100%-2rem)] max-w-lg rounded-2xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60">
+      <form id="admin-form" class="p-6">
+        <div class="mb-4 flex items-start justify-between">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-widest text-emerald-600">Admin Control</span>
+            <h3 class="text-lg font-bold">Post Regional Notice</h3>
+          </div>
+          <button id="admin-close-button" class="rounded p-1 text-slate-400 hover:text-slate-700" type="button">✕</button>
+        </div>
+        <div id="admin-error" class="mb-4 hidden rounded-lg bg-red-50 p-2.5 text-xs text-red-700"></div>
+        <label class="mb-3 block text-xs font-bold text-slate-700">
+          Target Service & Region
+          <select id="admin-service" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" required></select>
+        </label>
+        <label class="mb-3 block text-xs font-bold text-slate-700">
+          Notice Type
+          <select id="admin-severity" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" required>
+            <option value="maintenance">Scheduled Maintenance (Window)</option>
+            <option value="outage">Outage Alert (Link Down)</option>
+            <option value="minor">Performance Degradation (Slow)</option>
+          </select>
+        </label>
+        <div class="mb-3 grid grid-cols-2 gap-2">
+          <label class="block text-xs font-bold text-slate-700">
+            Window Start
+            <input id="admin-start-time" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 text-xs font-normal" type="datetime-local">
+          </label>
+          <label class="block text-xs font-bold text-slate-700">
+            Window End
+            <input id="admin-end-time" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 text-xs font-normal" type="datetime-local">
+          </label>
+        </div>
+        <label class="mb-3 block text-xs font-bold text-slate-700">
+          Notice Description
+          <textarea id="admin-message" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" rows="3" required placeholder="Describe the incident or planned maintenance…"></textarea>
+        </label>
+        <label class="mb-5 block text-xs font-bold text-slate-700">
+          Admin Password
+          <input id="admin-password" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" type="password" required>
+        </label>
+        <div class="flex justify-end gap-2">
+          <button id="admin-cancel-button" class="rounded-lg border px-4 py-2 text-xs font-semibold text-slate-700" type="button">Cancel</button>
+          <button id="admin-submit-button" class="rounded-lg bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800" type="submit">Publish Update</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      const statusColors = {
+        Operational: { hex: '#10b981', badge: 'bg-emerald-100 text-emerald-800 ring-emerald-600/20' },
+        Maintenance: { hex: '#0284c7', badge: 'bg-sky-100 text-sky-800 ring-sky-600/20' },
+        Degraded:    { hex: '#f59e0b', badge: 'bg-amber-100 text-amber-800 ring-amber-600/20' },
+        Outage:      { hex: '#ef4444', badge: 'bg-red-100 text-red-800 ring-red-600/20' }
+      };
+
+      // Initialize Leaflet map focused on Saskatchewan
+      const map = L.map('gis-map', {
+        center: [51.9, -105.5],
+        zoom: 6,
+        minZoom: 5,
+        maxZoom: 15
+      });
+
+      // Layer 1: NOC Dark Mode (Default) - 100% Free, Zero API Keys
+      const darkBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16,
+        attribution: 'Basemap &copy; Esri &mdash; Dark NOC'
+      });
+      const darkRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16
+      });
+      const darkGroup = L.layerGroup([darkBase, darkRef]).addTo(map);
+
+      // Layer 2: Clean Tech Slate
+      const lightBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16,
+        attribution: 'Basemap &copy; Esri &mdash; Clean Tech Slate'
+      });
+      const lightRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16
+      });
+      const cleanTechGroup = L.layerGroup([lightBase, lightRef]);
+
+      // Layer 3: Detailed OpenStreetMap
+      const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      });
+
+      // Layer Switcher in top right of map
+      L.control.layers({
+        "🌙 NOC Dark Mode (Default)": darkGroup,
+        "🏙️ Clean Tech Slate": cleanTechGroup,
+        "🗺️ Detailed OpenStreetMap": osmLayer
+      }, null, { position: 'topright' }).addTo(map);
+
+      let markersMap = new Map();
+      let currentServices = [];
+
+      function formatDate(val) {
+        const d = new Date(val);
+        if (Number.isNaN(d.getTime())) return 'Time unavailable';
+        return new Intl.DateTimeFormat('en-CA', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'America/Regina'
+        }).format(d);
+      }
+
+      function updateMap(services) {
+        services.forEach((service) => {
+          const colorObj = statusColors[service.status] || statusColors.Operational;
+          const latLng = [service.lat, service.lng];
+
+          let tooltipHtml = `
+            <div class="p-3.5 min-w-[230px]">
+              <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <span class="text-xs font-bold text-white tracking-wide">${service.name}</span>
+                <span class="rounded px-2 py-0.5 text-[10px] font-bold text-white shadow-sm" style="background-color: ${colorObj.hex}">${service.status}</span>
+              </div>
+              <div class="mt-2.5 text-xs space-y-1.5 text-slate-300">
+                <div class="flex justify-between"><span class="text-slate-400">Region:</span> <strong class="text-white">${service.region}</strong></div>
+                <div class="flex justify-between"><span class="text-slate-400">Live Latency:</span> <strong class="text-white tabular-nums">${service.latency_ms} ms</strong></div>
+                <div class="flex justify-between"><span class="text-slate-400">24h SLA:</span> <strong class="text-white tabular-nums">${service.uptime_percent_24h}%</strong></div>
+              </div>
+          `;
+
+          if (service.active_notice) {
+            const notice = service.active_notice;
+            const isMaint = notice.severity === 'maintenance';
+            tooltipHtml += `
+              <div class="mt-2.5 rounded-lg border ${isMaint ? 'border-sky-500/30 bg-sky-950/50 text-sky-200' : 'border-amber-500/30 bg-amber-950/50 text-amber-200'} p-2 text-[11px] leading-tight">
+                <div class="font-bold">${isMaint ? '🛠️ Scheduled Window' : '⚠️ Active Issue'}</div>
+                <div class="mt-0.5 text-slate-300">${notice.message}</div>
+              </div>
+            `;
+          }
+          tooltipHtml += `</div>`;
+
+          if (markersMap.has(service.id)) {
+            const marker = markersMap.get(service.id);
+            marker.setStyle({
+              color: '#ffffff',
+              fillColor: colorObj.hex
+            });
+            marker.setTooltipContent(tooltipHtml);
+          } else {
+            const marker = L.circleMarker(latLng, {
+              radius: 12,
+              fillColor: colorObj.hex,
+              color: '#ffffff',
+              weight: 3.5,
+              opacity: 1,
+              fillOpacity: 0.95
+            }).addTo(map);
+
+            // Bind hover tooltip
+            marker.bindTooltip(tooltipHtml, {
+              direction: 'top',
+              offset: [0, -12],
+              opacity: 1,
+              className: 'gis-hover-card'
+            });
+
+            // Instant details on hover (no clicking required!)
+            marker.on('mouseover', function () {
+              this.openTooltip();
+              this.setStyle({ radius: 16, weight: 5 });
+            });
+
+            marker.on('mouseout', function () {
+              this.closeTooltip();
+              this.setStyle({ radius: 12, weight: 3.5 });
+            });
+
+            // Click zooms into node
+            marker.on('click', function () {
+              map.flyTo(latLng, 9, { duration: 1.0 });
+              this.openTooltip();
+            });
+
+            markersMap.set(service.id, marker);
+          }
+        });
+      }
+
+      function renderCards(services) {
+        const grid = document.getElementById('service-cards-grid');
+        grid.replaceChildren();
+
+        services.forEach((service) => {
+          const colorObj = statusColors[service.status] || statusColors.Operational;
+          const card = document.createElement('article');
+          card.className = 'cursor-pointer rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md hover:border-slate-300';
+          card.onclick = () => {
+            map.flyTo([service.lat, service.lng], 9, { duration: 1.2 });
+            const m = markersMap.get(service.id);
+            if (m) m.openTooltip();
+          };
+
+          let noticeBadge = '';
+          if (service.active_notice) {
+            const isMaint = service.active_notice.severity === 'maintenance';
+            noticeBadge = `
+              <div class="mt-3 rounded-lg border ${isMaint ? 'border-sky-200 bg-sky-50 text-sky-900' : 'border-amber-200 bg-amber-50 text-amber-900'} p-2 text-xs">
+                <span class="font-bold">${isMaint ? 'Notice:' : 'Issue:'}</span> ${service.active_notice.message}
+              </div>
+            `;
+          }
+
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-sm text-slate-900">${service.name}</h3>
+                <span class="text-xs text-slate-500">${service.region}</span>
+              </div>
+              <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${colorObj.badge}">
+                ${service.status}
+              </span>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 text-xs">
+              <div>
+                <span class="block text-slate-400">Response</span>
+                <span class="font-semibold tabular-nums text-slate-800">${service.latency_ms} ms</span>
+              </div>
+              <div>
+                <span class="block text-slate-400">24h SLA</span>
+                <span class="font-semibold tabular-nums text-slate-800">${service.uptime_percent_24h}%</span>
+              </div>
+            </div>
+            ${noticeBadge}
+          `;
+          grid.append(card);
+        });
+      }
+
+      function renderIncidents(incidents, services) {
+        const feed = document.getElementById('incident-feed');
+        feed.replaceChildren();
+
+        if (!incidents.length) {
+          feed.innerHTML = '<p class="py-4 text-xs text-slate-500">No active or past incidents recorded.</p>';
+          return;
+        }
+
+        const nameMap = new Map(services.map(s => [s.id, s.name]));
+        incidents.forEach((inc) => {
+          const item = document.createElement('div');
+          item.className = 'py-3.5 flex items-start gap-3';
+          const isOutage = inc.severity === 'outage';
+          const isMaint = inc.severity === 'maintenance';
+          const isResolved = inc.severity === 'resolved';
+
+          const badgeColor = isOutage
+            ? 'bg-red-100 text-red-800'
+            : isMaint
+              ? 'bg-sky-100 text-sky-800'
+              : isResolved
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-800';
+
+          item.innerHTML = `
+            <span class="mt-1 h-2.5 w-2.5 rounded-full shrink-0 ${isOutage ? 'bg-red-500' : isMaint ? 'bg-sky-500' : isResolved ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-xs text-slate-900">${nameMap.get(inc.service_id) || 'Regional Link'}</span>
+                <span class="rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeColor}">${inc.severity.toUpperCase()}</span>
+              </div>
+              <p class="mt-0.5 text-xs text-slate-600">${inc.message}</p>
+              ${inc.start_time ? `<div class="mt-1 text-[11px] font-medium text-slate-500">Scheduled: ${formatDate(inc.start_time)} → ${inc.end_time ? formatDate(inc.end_time) : 'Until resolved'}</div>` : ''}
+              <time class="mt-1 block text-[10px] text-slate-400">${formatDate(inc.created_at)}</time>
+            </div>
+          `;
+          feed.append(item);
+        });
+      }
+
+      async function refreshStatus() {
+        try {
+          const res = await fetch('/api/status');
+          const data = await res.json();
+          currentServices = data.services;
+          updateMap(data.services);
+          renderCards(data.services);
+          renderIncidents(data.incidents, data.services);
+          updateAdminSelect(data.services);
+
+          const hasOutage = data.services.some(s => s.status === 'Outage');
+          const hasDegraded = data.services.some(s => s.status === 'Degraded');
+          const healthBadge = document.getElementById('network-health-badge');
+          if (hasOutage) {
+            healthBadge.textContent = 'Outage Active';
+            healthBadge.className = 'font-bold text-red-600';
+          } else if (hasDegraded) {
+            healthBadge.textContent = 'Degraded';
+            healthBadge.className = 'font-bold text-amber-600';
+          } else {
+            healthBadge.textContent = 'All Operational';
+            healthBadge.className = 'font-bold text-emerald-600';
+          }
+
+          document.getElementById('last-updated').textContent = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch (e) {
+          console.error('Failed to load status:', e);
+        }
+      }
+
+      function updateAdminSelect(services) {
+        const sel = document.getElementById('admin-service');
+        if (sel.options.length <= 1) {
+          sel.innerHTML = services.map(s => `<option value="${s.id}">${s.name} (${s.region})</option>`).join('');
+        }
+      }
+
+      // Demo outage trigger button
+      let toggleState = false;
+      document.getElementById('demo-toggle-button').addEventListener('click', async () => {
+        toggleState = !toggleState;
+        const targetStatus = toggleState ? 'Outage' : 'Operational';
+        // Target Saskatoon Fibre (id 2)
+        await fetch('/api/simulate-toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service_id: 2, force_status: targetStatus })
+        });
+        await refreshStatus();
+        map.flyTo([52.1332, -106.6700], 8, { duration: 1.0 });
+      });
+
+      // Admin Modal logic
+      const adminDialog = document.getElementById('admin-dialog');
+      const adminForm = document.getElementById('admin-form');
+      document.getElementById('admin-open-button').addEventListener('click', () => {
+        adminForm.reset();
+        const now = new Date();
+        const future = new Date(Date.now() + 3 * 3600 * 1000);
+        const formatLocal = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+        document.getElementById('admin-start-time').value = formatLocal(now);
+        document.getElementById('admin-end-time').value = formatLocal(future);
+        document.getElementById('admin-error').classList.add('hidden');
+        adminDialog.showModal();
+      });
+      document.getElementById('admin-close-button').onclick = () => adminDialog.close();
+      document.getElementById('admin-cancel-button').onclick = () => adminDialog.close();
+
+      adminForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('admin-error');
+        errBox.classList.add('hidden');
+        const sTime = document.getElementById('admin-start-time').value;
+        const eTime = document.getElementById('admin-end-time').value;
+
+        try {
+          const res = await fetch('/api/incidents', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              service_id: Number(document.getElementById('admin-service').value),
+              severity: document.getElementById('admin-severity').value,
+              message: document.getElementById('admin-message').value,
+              start_time: sTime ? new Date(sTime).toISOString() : null,
+              end_time: eTime ? new Date(eTime).toISOString() : null,
+              password: document.getElementById('admin-password').value
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to post update');
+          adminDialog.close();
+          await refreshStatus();
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+        }
+      };
+
+      refreshStatus();
+      setInterval(refreshStatus, 30 * 1000);
+    </script>
+  </body>
+</html>
