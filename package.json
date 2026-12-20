@@ -4,6 +4,9 @@
   "private": true,
   "description": "Interactive GIS & Service Health Map for Saskatchewan Telecom",
   "main": "server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "start": "node server.js"
   },

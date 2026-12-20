@@ -6,12 +6,15 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const app = express();
 const port = Number(process.env.PORT) || 3001;
 const degradedLatencyMs = 800;
+const databasePath = process.env.VERCEL === '1'
+  ? ':memory:'
+  : path.join(__dirname, 'database.sqlite');
 
 // Initialize SQLite database
 let db;
 try {
   const { DatabaseSync } = require('node:sqlite');
-  db = new DatabaseSync(path.join(__dirname, 'database.sqlite'));
+  db = new DatabaseSync(databasePath);
   db.pragma = (cmd) => db.exec(`PRAGMA ${cmd};`);
   db.pragma('foreign_keys = ON');
   db.transaction = (fn) => (...args) => {
@@ -27,7 +30,7 @@ try {
   };
 } catch (_) {
   const Database = require('better-sqlite3');
-  db = new Database(path.join(__dirname, 'database.sqlite'));
+  db = new Database(databasePath);
   db.pragma('foreign_keys = ON');
 }
 
@@ -285,7 +288,9 @@ function checkServices() {
 }
 
 checkServices();
-setInterval(checkServices, 45 * 1000);
+if (process.env.VERCEL !== '1') {
+  setInterval(checkServices, 45 * 1000);
+}
 
 function getServiceStatuses() {
   const now = new Date().toISOString();

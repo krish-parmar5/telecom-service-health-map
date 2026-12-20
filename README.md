@@ -26,3 +26,9 @@ Built with **Node.js, Express, SQLite, Leaflet.js, and OpenStreetMap**.
    ```
 
 3. Open [http://localhost:3001](http://localhost:3001) in your browser.
+
+## Vercel demo deployment
+
+Vercel runs this Express app as a serverless function. When `VERCEL=1`, the app uses in-memory SQLite instead of the local database file and disables its background polling timer. This keeps the demo compatible with Vercel's read-only filesystem, but service and incident data is temporary and can reset when function instances restart or change. Use a hosted database for persistent data.
+
+To enable the admin incident form, configure `ADMIN_PASSWORD` as a Vercel environment variable. Without it, the dashboard and demo outage toggle still work, but admin incident publishing is unavailable.
